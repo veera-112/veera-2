@@ -291,12 +291,7 @@ useEffect(() => {
       <Col 
         span={4} 
         key={`${split}-${filename}-${index}`}
-        style={{
-          // Prevent browser zoom from affecting column layout
-          zoom: 'reset',
-          transform: 'scale(1)',
-          transformOrigin: 'center center'
-        }}
+        style={{}}
       >
         <Card
           hoverable
@@ -304,25 +299,18 @@ useEffect(() => {
             setSelectedImageIndex(index);
             setModalVisible(true);
           }}
-          style={{
-            // Prevent browser zoom from affecting card layout
-            zoom: 'reset',
-            transform: 'scale(1)',
-            transformOrigin: 'center center'
-          }}
+          style={{}}
           cover={
             <div style={{ 
               position: 'relative', 
               height: '200px', 
               width: '100%',
-              // Create zoom-independent container
-              zoom: 'reset',
-              fontSize: '16px', // Fixed font size prevents zoom inheritance
-              transform: 'scale(1)', // Force scale to 1
-              transformOrigin: 'center center',
-              // Additional zoom resistance
+              // Try CSS containment to isolate from zoom
+              contain: 'layout style size',
+              // Force consistent sizing regardless of zoom
               minHeight: '200px',
               maxHeight: '200px',
+              boxSizing: 'border-box',
               overflow: 'hidden'
             }}>
               <img
@@ -406,7 +394,10 @@ useEffect(() => {
                       const points = [];
                       for (let i = 0; i < polygon.length; i += 2) {
                         if (i + 1 < polygon.length) {
-                          points.push(`${polygon[i]},${polygon[i + 1]}`);
+                          // Convert to percentage coordinates for SVG viewBox 0 0 100 100
+                          const x = polygon[i] * 100;
+                          const y = polygon[i + 1] * 100;
+                          points.push(`${x},${y}`);
                         }
                       }
                       
@@ -414,14 +405,15 @@ useEffect(() => {
                         <g key={annIndex}>
                           <polygon
                             points={points.join(' ')}
-                            fill="none"
+                            fill={color}
+                            fillOpacity="0.1"
                             stroke={color}
                             strokeWidth="0.5"
                             opacity="0.8"
                           />
                           <text
-                            x={polygon[0]}
-                            y={polygon[1] - 1}
+                            x={polygon[0] * 100}
+                            y={polygon[1] * 100 - 1}
                             fill={color}
                             fontSize="3"
                             fontWeight="bold"
