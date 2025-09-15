@@ -34,7 +34,25 @@ const ReleaseImageViewerModal = ({
   const [showAnnotationOverlay, setShowAnnotationOverlay] = useState(showAnnotations);
 
   const currentImage = images[currentIndex];
-  const imageAnnotations = currentImage ? annotations[currentImage.path] || [] : [];
+  
+  // Use same key-matching logic as thumbnails
+  const imageAnnotations = currentImage ? (() => {
+    const { path, filename, fullPath } = currentImage;
+    // Handle both forward and backward slashes for cross-platform compatibility
+    const normalizedPath = path.replace(/\\/g, '/');
+    const backslashPath = path.replace(/\//g, '\\');
+    const possibleKeys = [path, filename, fullPath, normalizedPath, backslashPath];
+    
+    for (const key of possibleKeys) {
+      if (annotations[key]) {
+        console.log(`✅ Modal found annotations for image using key: ${key}`, annotations[key]);
+        return annotations[key];
+      }
+    }
+    
+    console.log(`❌ Modal: No annotations found for any key variant:`, possibleKeys);
+    return [];
+  })() : [];
 
   useEffect(() => {
     setImageLoaded(false);
@@ -225,9 +243,13 @@ const ReleaseImageViewerModal = ({
               objectFit: 'contain',
               display: imageLoaded ? 'block' : 'none'
             }}
-            onLoad={() => {
+            onLoad={(e) => {
               setImageLoaded(true);
               setLoading(false);
+              // Store image dimensions for annotation calculations
+              window.modalImageWidth = e.target.naturalWidth;
+              window.modalImageHeight = e.target.naturalHeight;
+              console.log(`🔍 Modal image loaded: ${window.modalImageWidth}x${window.modalImageHeight}`);
               logInfo('app.frontend.ui', 'modal_image_loaded', 'Modal image loaded successfully', {
                 timestamp: new Date().toISOString(),
                 filename: currentImage.filename,
@@ -267,51 +289,160 @@ const ReleaseImageViewerModal = ({
               preserveAspectRatio="none"
             >
               {imageAnnotations.map((annotation, annIndex) => {
-                const { class_id, bbox } = annotation;
+                const { class_id, bbox, polygon, segmentation, type } = annotation;
                 const className = classMapping[class_id] || `Class ${class_id}`;
                 const color = getClassColor(class_id);
                 
-                // Convert bbox coordinates to percentages
-                const [x, y, width, height] = bbox;
-                const rectX = x * 100;
-                const rectY = y * 100;
-                const rectWidth = width * 100;
-                const rectHeight = height * 100;
+                // Handle polygon annotations (flat array format)
+                if (polygon && Array.isArray(polygon) && polygon.length > 0) {
+                  // Convert flat array [x1, y1, x2, y2, ...] to points
+                  const points = [];
+                  for (let i = 0; i < polygon.length; i += 2) {
+                    if (i + 1 < polygon.length) {
+                      points.push({ x: polygon[i], y: polygon[i + 1] });
+                    }
+                  }
+                  
+                  if (points.length > 0) {
+                    // Convert polygon points to SVG path
+                    const pathData = points.map((point, index) => {
+                      const x = point.x * 100; // Convert to percentage
+                      const y = point.y * 100;
+                      return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
+                    }).join(' ') + ' Z'; // Close the path
+                    
+                    // Calculate centroid for text placement
+                    const centroidX = points.reduce((sum, p) => sum + p.x, 0) / points.length * 100;
+                    const centroidY = points.reduce((sum, p) => sum + p.y, 0) / points.length * 100;
+                    
+                    return (
+                      <g key={annIndex}>
+                        <path
+                          d={pathData}
+                          fill={color}
+                          fillOpacity="0.1"
+                          stroke={color}
+                          strokeWidth="0.5"
+                          opacity="0.8"
+                        />
+                        <text
+                          x={centroidX}
+                          y={centroidY}
+                          fill={color}
+                          fontSize="3"
+                          fontWeight="bold"
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                        >
+                          {className}
+                        </text>
+                      </g>
+                    );
+                  }
+                }
                 
-                return (
-                  <g key={annIndex}>
-                    {/* Bounding box */}
-                    <rect
-                      x={rectX}
-                      y={rectY}
-                      width={rectWidth}
-                      height={rectHeight}
-                      fill="none"
-                      stroke={color}
-                      strokeWidth="0.5"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                    {/* Class label background */}
-                    <rect
-                      x={rectX}
-                      y={Math.max(0, rectY - 4)}
-                      width={className.length * 1.2 + 2}
-                      height="4"
-                      fill={color}
-                      opacity="0.8"
-                    />
-                    {/* Class label text */}
-                    <text
-                      x={rectX + 1}
-                      y={Math.max(2.5, rectY - 0.5)}
-                      fontSize="2.5"
-                      fill="white"
-                      fontWeight="bold"
-                    >
-                      {className}
-                    </text>
-                  </g>
-                );
+                // Handle segmentation annotations (point objects)
+                if (type === 'polygon' && segmentation && Array.isArray(segmentation)) {
+                  // Convert polygon points to SVG path
+                  const pathData = segmentation.map((point, index) => {
+                    const x = (point.x / 1) * 100; // Assuming normalized coordinates
+                    const y = (point.y / 1) * 100;
+                    return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
+                  }).join(' ') + ' Z'; // Close the path
+                  
+                  // Calculate centroid for text placement
+                  const centroidX = segmentation.reduce((sum, p) => sum + p.x, 0) / segmentation.length * 100;
+                  const centroidY = segmentation.reduce((sum, p) => sum + p.y, 0) / segmentation.length * 100;
+                  
+                  return (
+                    <g key={annIndex}>
+                      <path
+                        d={pathData}
+                        fill={color}
+                        fillOpacity="0.1"
+                        stroke={color}
+                        strokeWidth="0.5"
+                        opacity="0.8"
+                      />
+                      <text
+                        x={centroidX}
+                        y={centroidY}
+                        fontSize="3"
+                        fill={color}
+                        fontWeight="bold"
+                        textAnchor="middle"
+                        style={{ textShadow: '0 0 2px rgba(255,255,255,0.8)' }}
+                      >
+                        {className}
+                      </text>
+                    </g>
+                  );
+                }
+                
+                // Handle bounding box annotations
+                if (bbox && Array.isArray(bbox) && bbox.length >= 4) {
+                  // Check if coordinates are normalized (0-1) or pixel values
+                  const [x, y, width, height] = bbox;
+                  const imageWidth = window.modalImageWidth || 1;
+                  const imageHeight = window.modalImageHeight || 1;
+                  console.log(`🔍 BBOX DEBUG: [${x}, ${y}, ${width}, ${height}], imageSize: ${imageWidth}x${imageHeight}`);
+                  const isNormalized = x <= 1 && y <= 1 && width <= 1 && height <= 1;
+                  console.log(`🔍 BBOX isNormalized: ${isNormalized}`);
+                  
+                  let rectX, rectY, rectWidth, rectHeight;
+                  if (isNormalized) {
+                    // Normalized coordinates (0-1) - convert to percentages
+                    rectX = x * 100;
+                    rectY = y * 100;
+                    rectWidth = width * 100;
+                    rectHeight = height * 100;
+                  } else {
+                    // Pixel coordinates - convert to percentages based on image size
+                    rectX = (x / imageWidth) * 100;
+                    rectY = (y / imageHeight) * 100;
+                    rectWidth = (width / imageWidth) * 100;
+                    rectHeight = (height / imageHeight) * 100;
+                  }
+                  
+                  return (
+                    <g key={annIndex}>
+                      {/* Bounding box */}
+                      <rect
+                        x={rectX}
+                        y={rectY}
+                        width={rectWidth}
+                        height={rectHeight}
+                        fill={color}
+                        fillOpacity="0.1"
+                        stroke={color}
+                        strokeWidth="0.5"
+                        opacity="0.8"
+                      />
+                      {/* Class label background */}
+                      <rect
+                        x={rectX}
+                        y={Math.max(0, rectY - 4)}
+                        width={className.length * 1.2 + 2}
+                        height="4"
+                        fill={color}
+                        opacity="0.8"
+                      />
+                      {/* Class label text */}
+                      <text
+                        x={rectX + 1}
+                        y={Math.max(2.5, rectY - 0.5)}
+                        fontSize="2.5"
+                        fill="white"
+                        fontWeight="bold"
+                      >
+                        {className}
+                      </text>
+                    </g>
+                  );
+                }
+                
+                // Return null for unsupported annotation types
+                return null;
               })}
             </svg>
           )}

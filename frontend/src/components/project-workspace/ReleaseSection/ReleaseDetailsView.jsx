@@ -288,18 +288,52 @@ useEffect(() => {
   const mappedImages = releaseImages.map((img, index) => {
     const { filename, split, path, thumbnailUrl, hasAnnotations } = img;
     return (
-      <Col span={4} key={`${split}-${filename}-${index}`}>
+      <Col 
+        span={4} 
+        key={`${split}-${filename}-${index}`}
+        style={{
+          // Prevent browser zoom from affecting column layout
+          zoom: 'reset',
+          transform: 'scale(1)',
+          transformOrigin: 'center center'
+        }}
+      >
         <Card
           hoverable
           onClick={() => {
             setSelectedImageIndex(index);
             setModalVisible(true);
           }}
+          style={{
+            // Prevent browser zoom from affecting card layout
+            zoom: 'reset',
+            transform: 'scale(1)',
+            transformOrigin: 'center center'
+          }}
           cover={
-            <img
-              alt={filename}
-              src={thumbnailUrl}
-              style={{ height: '200px', width: '100%', objectFit: 'cover' }}
+            <div style={{ 
+              position: 'relative', 
+              height: '200px', 
+              width: '100%',
+              // Create zoom-independent container
+              zoom: 'reset',
+              fontSize: '16px', // Fixed font size prevents zoom inheritance
+              transform: 'scale(1)', // Force scale to 1
+              transformOrigin: 'center center',
+              // Additional zoom resistance
+              minHeight: '200px',
+              maxHeight: '200px',
+              overflow: 'hidden'
+            }}>
+              <img
+                alt={filename}
+                src={`${thumbnailUrl}?v=${Date.now()}`}
+                style={{ 
+                  height: '100%', 
+                  width: '100%', 
+                  objectFit: 'contain', 
+                  backgroundColor: '#f5f5f5'
+                }}
               onLoad={() => {
                 console.log(`✅ Image loaded successfully: ${filename}`);
                 logInfo('app.frontend.ui', 'release_image_loaded', 'Release image loaded successfully', {
@@ -322,6 +356,147 @@ useEffect(() => {
                 });
               }}
             />
+            
+            {/* Move annotation overlay inside zoom-stable container */}
+            {(() => {
+              // Find annotations for this image using multiple key formats
+              const possibleKeys = [
+                filename,
+                filename.replace(/\.[^/.]+$/, ""), // Remove extension
+                path,
+                path.replace(/\.[^/.]+$/, ""), // Remove extension from path
+                `${split}/${filename}`,
+                `${split}/${filename.replace(/\.[^/.]+$/, "")}` // Remove extension from split/filename
+              ];
+              
+              let annotationKey = null;
+              let imageAnnotations = null;
+              
+              for (const key of possibleKeys) {
+                if (annotations && annotations[key]) {
+                  annotationKey = key;
+                  imageAnnotations = annotations[key];
+                  break;
+                }
+              }
+              
+              return showAnnotations && imageAnnotations && (
+                <svg
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: '100%',
+                    pointerEvents: 'none'
+                  }}
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                >
+                  {imageAnnotations.map((annotation, annIndex) => {
+                    const { class_id, bbox, polygon, segmentation, type } = annotation;
+                    const className = classMapping[class_id] || `Class ${class_id}`;
+                    
+                    // Generate color based on class_id
+                    const colors = ['#ff4d4f', '#52c41a', '#1890ff', '#fa8c16', '#eb2f96', '#722ed1'];
+                    const color = colors[class_id % colors.length];
+                    
+                    // Handle polygon annotations (flat array format from your JSON)
+                    if (polygon && Array.isArray(polygon) && polygon.length > 0) {
+                      const points = [];
+                      for (let i = 0; i < polygon.length; i += 2) {
+                        if (i + 1 < polygon.length) {
+                          points.push(`${polygon[i]},${polygon[i + 1]}`);
+                        }
+                      }
+                      
+                      return (
+                        <g key={annIndex}>
+                          <polygon
+                            points={points.join(' ')}
+                            fill="none"
+                            stroke={color}
+                            strokeWidth="0.5"
+                            opacity="0.8"
+                          />
+                          <text
+                            x={polygon[0]}
+                            y={polygon[1] - 1}
+                            fill={color}
+                            fontSize="3"
+                            fontWeight="bold"
+                          >
+                            {className}
+                          </text>
+                        </g>
+                      );
+                    }
+                    
+                    // Handle segmentation annotations (array of point objects)
+                    if (segmentation && Array.isArray(segmentation) && segmentation.length > 0) {
+                      const points = segmentation.map(point => `${point.x},${point.y}`).join(' ');
+                      
+                      return (
+                        <g key={annIndex}>
+                          <polygon
+                            points={points}
+                            fill="none"
+                            stroke={color}
+                            strokeWidth="0.5"
+                            opacity="0.8"
+                          />
+                          <text
+                            x={segmentation[0].x}
+                            y={segmentation[0].y - 1}
+                            fill={color}
+                            fontSize="3"
+                            fontWeight="bold"
+                          >
+                            {className}
+                          </text>
+                        </g>
+                      );
+                    }
+                    
+                    // Handle bounding box annotations
+                    if (bbox && Array.isArray(bbox) && bbox.length >= 4) {
+                      const [x, y, width, height] = bbox;
+                      const rectX = x * 100;
+                      const rectY = y * 100;
+                      const rectWidth = width * 100;
+                      const rectHeight = height * 100;
+                      
+                      return (
+                        <g key={annIndex}>
+                          <rect
+                            x={rectX}
+                            y={rectY}
+                            width={rectWidth}
+                            height={rectHeight}
+                            fill="none"
+                            stroke={color}
+                            strokeWidth="0.5"
+                            opacity="0.8"
+                          />
+                          <text
+                            x={rectX}
+                            y={rectY - 1}
+                            fill={color}
+                            fontSize="3"
+                            fontWeight="bold"
+                          >
+                            {className}
+                          </text>
+                        </g>
+                      );
+                    }
+                    
+                    return null;
+                  })}
+                </svg>
+              );
+            })()}
+            </div>
           }
         >
           <Card.Meta
@@ -942,189 +1117,10 @@ useEffect(() => {
                                     });
                                   }}
                                 />
-                                
-                                {/* Annotation Overlay */}
-                                {console.log(`🔍 Checking annotations for ${path}:`, annotations[path], 'showAnnotations:', showAnnotations)}
-                                {console.log(`🗝️ Available annotation keys:`, Object.keys(annotations))}
-                                {console.log(`🎯 Looking for path: "${path}" in annotations`)}
-                                {(() => {
-                                  // Handle both forward and backward slashes for cross-platform compatibility
-                                  const normalizedPath = path.replace(/\\/g, '/');
-                                  const backslashPath = path.replace(/\//g, '\\');
-                                  const possibleKeys = [path, filename, fullPath, normalizedPath, backslashPath];
-                                  
-                                  let annotationKey = null;
-                                  let imageAnnotations = null;
-                                  
-                                  for (const key of possibleKeys) {
-                                    if (annotations[key]) {
-                                      annotationKey = key;
-                                      imageAnnotations = annotations[key];
-                                      break;
-                                    }
-                                  }
-                                  
-                                  console.log(`🎯 Tried keys: [${possibleKeys.join(', ')}]`);
-                                  if (annotationKey) {
-                                    console.log(`✅ Found annotations for image using key: ${annotationKey}`, imageAnnotations);
-                                  } else {
-                                    console.log(`❌ No annotations found for any key variant`);
-                                  }
-                                  
-                                  return showAnnotations && imageAnnotations && (
-                                      <svg
-                                        style={{
-                                          position: 'absolute',
-                                          top: 0,
-                                          left: 0,
-                                          width: '100%',
-                                          height: '100%',
-                                          pointerEvents: 'none'
-                                        }}
-                                        viewBox="0 0 100 100"
-                                        preserveAspectRatio="none"
-                                      >
-                                        {imageAnnotations.map((annotation, annIndex) => {
-                                      const { class_id, bbox, polygon, segmentation, type } = annotation;
-                                      const className = classMapping[class_id] || `Class ${class_id}`;
-                                      
-                                      // Generate color based on class_id
-                                      const colors = ['#ff4d4f', '#52c41a', '#1890ff', '#fa8c16', '#eb2f96', '#722ed1'];
-                                      const color = colors[class_id % colors.length];
-                                      
-                                      // Handle polygon annotations (flat array format from your JSON)
-                                      if (polygon && Array.isArray(polygon) && polygon.length > 0) {
-                                        // Convert flat array [x1, y1, x2, y2, ...] to points
-                                        const points = [];
-                                        for (let i = 0; i < polygon.length; i += 2) {
-                                          if (i + 1 < polygon.length) {
-                                            points.push({ x: polygon[i], y: polygon[i + 1] });
-                                          }
-                                        }
-                                        
-                                        if (points.length > 0) {
-                                          // Convert polygon points to SVG path
-                                          const pathData = points.map((point, index) => {
-                                            const x = point.x * 100; // Convert to percentage
-                                            const y = point.y * 100;
-                                            return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
-                                          }).join(' ') + ' Z'; // Close the path
-                                          
-                                          // Calculate centroid for text placement
-                                          const centroidX = points.reduce((sum, p) => sum + p.x, 0) / points.length * 100;
-                                          const centroidY = points.reduce((sum, p) => sum + p.y, 0) / points.length * 100;
-                                          
-                                          return (
-                                            <g key={annIndex}>
-                                              <path
-                                                d={pathData}
-                                                fill={color}
-                                                fillOpacity="0.1"
-                                                stroke={color}
-                                                strokeWidth="0.5"
-                                                opacity="0.8"
-                                              />
-                                              <text
-                                                x={centroidX}
-                                                y={centroidY}
-                                                fill={color}
-                                                fontSize="2"
-                                                fontWeight="bold"
-                                                textAnchor="middle"
-                                                dominantBaseline="middle"
-                                              >
-                                                {className}
-                                              </text>
-                                            </g>
-                                          );
-                                        }
-                                      }
-                                      
-                                      // Handle polygon annotations
-                                       if (type === 'polygon' && segmentation && Array.isArray(segmentation)) {
-                                         // Convert polygon points to SVG path
-                                         const pathData = segmentation.map((point, index) => {
-                                           const x = (point.x / 1) * 100; // Assuming normalized coordinates
-                                           const y = (point.y / 1) * 100;
-                                           return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
-                                         }).join(' ') + ' Z'; // Close the path
-                                         
-                                         // Calculate centroid for text placement
-                                         const centroidX = segmentation.reduce((sum, p) => sum + p.x, 0) / segmentation.length * 100;
-                                         const centroidY = segmentation.reduce((sum, p) => sum + p.y, 0) / segmentation.length * 100;
-                                         
-                                         return (
-                                           <g key={annIndex}>
-                                             <path
-                                               d={pathData}
-                                               fill={color}
-                                               fillOpacity="0.1"
-                                               stroke={color}
-                                               strokeWidth="0.5"
-                                               opacity="0.8"
-                                             />
-                                             <text
-                                               x={centroidX}
-                                               y={centroidY}
-                                               fontSize="3"
-                                               fill={color}
-                                               fontWeight="bold"
-                                               textAnchor="middle"
-                                               style={{ textShadow: '0 0 2px rgba(255,255,255,0.8)' }}
-                                             >
-                                               {className}
-                                             </text>
-                                           </g>
-                                         );
-                                       }
-                                       
-                                       // Handle bounding box annotations (your bbox format)
-                                       if (bbox && Array.isArray(bbox) && bbox.length >= 4) {
-                                         // Convert bbox coordinates to percentages
-                                         const [x, y, width, height] = bbox;
-                                         const rectX = x * 100; // Already normalized coordinates
-                                         const rectY = y * 100;
-                                         const rectWidth = width * 100;
-                                         const rectHeight = height * 100;
-                                         
-                                         return (
-                                           <g key={annIndex}>
-                                             <rect
-                                               x={rectX}
-                                               y={rectY}
-                                               width={rectWidth}
-                                               height={rectHeight}
-                                               fill={color}
-                                               fillOpacity="0.1"
-                                               stroke={color}
-                                               strokeWidth="0.5"
-                                               opacity="0.8"
-                                             />
-                                             <text
-                                               x={rectX + 1}
-                                               y={rectY - 1}
-                                               fill={color}
-                                               fontSize="2"
-                                               fontWeight="bold"
-                                               textAnchor="start"
-                                             >
-                                               {className}
-                                             </text>
-                                           </g>
-                                         );
-                                       }
-                                       
-                                       // Return null for unsupported annotation types
-                                       return null;
-                                    })}
-                                       </svg>
-                                     );
-                                   })()}
-                                 )
-                              </div>
-                            }
-                          >
-                            <Card.Meta
+                            </div>
+                          }
+                        >
+                          <Card.Meta
                               title={filename}
                               description={
                                 <Space>

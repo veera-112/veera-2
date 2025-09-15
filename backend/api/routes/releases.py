@@ -4031,12 +4031,20 @@ def track_transformations_for_annotations(transformations: List[dict], original_
         }
         
         geometric_transforms.insert(0, baseline_resize)
-        transformation_config["resize"] = {
+        
+        # CRITICAL FIX: Rebuild transformation_config in correct order
+        # The baseline resize must be FIRST in the dictionary iteration order
+        baseline_resize_config = {
             "enabled": True,
             "width": final_dims[0],
             "height": final_dims[1],
             "resize_mode": "stretch_to"
         }
+        
+        # Rebuild transformation_config with resize first
+        old_config = transformation_config.copy()
+        transformation_config = {"resize": baseline_resize_config}  # Start with resize
+        transformation_config.update(old_config)  # Add other transformations after
     
     tracking_data = {
         "transformation_sequence": transformation_sequence,
